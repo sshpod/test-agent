@@ -1,0 +1,9 @@
+{
+  "$schema": "https://raw.githubusercontent.com/devcontainers/spec/main/schemas/devContainer.schema.json",
+  "name": "sshpod-agent on Alpine",
+  "image": "docker.io/library/alpine:latest",
+  "workspaceFolder": "/workspaces/test-agent",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/test-agent,type=bind,z",
+  "overrideCommand": true,
+  "shutdownAction": "none"
+}
