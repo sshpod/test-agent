@@ -8,7 +8,7 @@ SSH integration on four minimal Linux images without `openssh-server`.
   `postCreateCommand`, sets `zsh` as the login shell, and runs
   [`sshpod/dotfiles`](https://github.com/sshpod/dotfiles) with full `chezmoi`
   (installing `~/.zshrc`, `~/.zshrc.d/`, `~/.config/{nvim,tmux,herdr}`, `mise`,
-  and `zinit`).
+  `slick`, and `zinit`).
 - `alpine` installs only `ca-certificates` and `git` and exercises the portable
   POSIX-shell fallback of [`sshpod/dotfiles`](https://github.com/sshpod/dotfiles).
 - `busybox` and `ubi-micro` use the stock images with zero packages added.
@@ -18,10 +18,21 @@ SELinux relabeling (`z`) for hosts such as Fedora. [Podman bind mount options](h
 
 | Dev Container config | Image | Coverage |
 | --- | --- | --- |
-| [`debian`](.devcontainer/debian/devcontainer.json) | `docker.io/library/debian:trixie-slim` | Slim glibc + `zsh` + full `chezmoi` `sshpod/dotfiles` install |
+| [`debian`](.devcontainer/debian/devcontainer.json) | `docker.io/library/debian:trixie-slim` | Slim glibc + `zsh` + full `chezmoi` `sshpod/dotfiles` (`slick` prompt) |
 | [`alpine`](.devcontainer/alpine/devcontainer.json) | `docker.io/library/alpine:latest` | musl/BusyBox + portable POSIX `sshpod/dotfiles` fallback |
 | [`busybox`](.devcontainer/busybox/devcontainer.json) | `docker.io/library/busybox:latest` | Stock BusyBox applets and sparse filesystem (zero packages added) |
 | [`ubi-micro`](.devcontainer/ubi-micro/devcontainer.json) | `registry.access.redhat.com/ubi9/ubi-micro` | Stock minimal Red Hat userspace without a package manager or `awk` |
+
+> **Why dotfiles differ across images:** [`sshpod/dotfiles`](https://github.com/sshpod/dotfiles)
+> is POSIX `/bin/sh` and is not Debian-specific. Each config here exercises a
+> different tier on purpose: `debian` installs `curl` and `zsh` so `install.sh`
+> installs `chezmoi`, `mise`, `slick`, and `zinit`; `alpine` intentionally
+> omits `curl` and `zsh` so `install.sh` exercises its portable fallback
+> (`~/.profile`, `~/.gitconfig`, `~/.ssh/config`) — add `curl` and `zsh` to
+> `apk add` if you want full `chezmoi` + `zsh` on Alpine; `busybox` and
+> `ubi-micro` have no `git` or package manager and stay completely unmodified
+> (to apply dotfiles there, bind-mount a host checkout of `sshpod/dotfiles` and
+> run its `install.sh`, or use `ubi9/ubi-minimal` with `microdnf`).
 
 ## Quick start (launch and SSH)
 
