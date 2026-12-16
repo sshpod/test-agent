@@ -149,10 +149,12 @@ def exercise(image, workspace, root, env, sshpod):
                 sshpod(
                     "exec", "--", "sh", "-c",
                     'set -eu; '
+                    'export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"; '
                     'test -x "$HOME/.local/bin/chezmoi"; '
                     'test -s "$HOME/.zshrc"; '
                     'test -f "$HOME/.zshrc.d/linux-sshpod.zsh"; '
-                    'test -f "$HOME/.config/nvim/init.lua"',
+                    'test -f "$HOME/.config/nvim/init.lua"; '
+                    'slick --version >/dev/null',
                 )
 
     with step(image, "Confirm sshd is absent"):
