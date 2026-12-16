@@ -145,17 +145,17 @@ def exercise(image, workspace, root, env, sshpod):
             ).strip()
             require(remote_url == DOTFILES_REPO,
                     f"Expected dotfiles origin {DOTFILES_REPO!r}, got {remote_url!r}")
-            if image == "debian":
-                sshpod(
-                    "exec", "--", "sh", "-c",
-                    'set -eu; '
-                    'export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"; '
-                    'test -x "$HOME/.local/bin/chezmoi"; '
-                    'test -s "$HOME/.zshrc"; '
-                    'test -f "$HOME/.zshrc.d/linux-sshpod.zsh"; '
-                    'test -f "$HOME/.config/nvim/init.lua"; '
-                    'slick --version >/dev/null',
-                )
+            sshpod(
+                "exec", "--", "sh", "-c",
+                'set -eu; '
+                'export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH"; '
+                'test -x "$HOME/.local/bin/chezmoi"; '
+                'test -s "$HOME/.zshrc"; '
+                'test -f "$HOME/.zshrc.d/linux-sshpod.zsh"; '
+                'test -f "$HOME/.config/nvim/init.lua"; '
+                'slick --version >/dev/null',
+            )
+            sshpod("exec", "--", "zsh", "-i", "-c", 'test -n "${SLICK_PATH:-}"')
 
     with step(image, "Confirm sshd is absent"):
         sshpod(

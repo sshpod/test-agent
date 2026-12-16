@@ -47,4 +47,9 @@ status image:
 
 # Delete a persistent workspace created with `just up <image>`.
 delete image:
-    sshpod delete "test-agent-{{image}}" --provider local
+    #!/bin/sh
+    set -eu
+    img={{quote(image)}}
+    ws="test-agent-$img"
+    sshpod delete "$ws" --provider local
+    ssh-keygen -R "$ws.local.sshpod" >/dev/null 2>&1 || true
