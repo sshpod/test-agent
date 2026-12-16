@@ -24,7 +24,7 @@ import uuid
 ROOT = Path(__file__).resolve().parents[1]
 IMAGES = ("debian", "alpine", "busybox", "ubi-micro")
 DOTFILES_IMAGES = frozenset({"debian", "alpine"})
-DEFAULT_DOTFILES_REPO = "https://github.com/sshpod/dotfiles.git"
+DOTFILES_REPO = "https://github.com/sshpod/dotfiles.git"
 WORKSPACE_FOLDER = "/workspaces/test-agent"
 CHECK_ERRORS = (OSError, RuntimeError, ValueError, TypeError, KeyError, subprocess.TimeoutExpired)
 
@@ -112,7 +112,7 @@ def check_schema(sample):
     require(type(version) is int and version == 1, f"Expected schema_version 1, got {sample!r}")
 
 
-def exercise(image, workspace, root, env, sshpod, dotfiles_repo):
+def exercise(image, workspace, root, env, sshpod):
     key = root / "id_ed25519"
     config = root / "ssh_config"
     host = f"{workspace}.local.sshpod"
@@ -124,10 +124,10 @@ def exercise(image, workspace, root, env, sshpod, dotfiles_repo):
     ]
     ssh = ["ssh", *options, "-o", "StrictHostKeyChecking=yes"]
 
-    with step(image, "Start stock image"):
+    with step(image, "Start image"):
         sshpod("up", "--config", f".devcontainer/{image}/devcontainer.json", timeout=600)
 
-    if dotfiles_repo is not None:
+    if image in DOTFILES_IMAGES:
         with step(image, "Verify sshpod/dotfiles installation"):
             remote_url = sshpod(
                 "exec", "--", "sh", "-c",
@@ -141,10 +141,19 @@ def exercise(image, workspace, root, env, sshpod, dotfiles_repo):
                 'test "$(stat -c %a "$HOME/.ssh")" = 700; '
                 'test "$(stat -c %a "$HOME/.ssh/sockets")" = 700; '
                 'test "$(stat -c %a "$HOME/.ssh/config")" = 600; '
-                'git -C "$HOME/.local/share/sshpod/dotfiles" remote get-url origin',
+                'git -C "$HOME/.local/share/dotfiles" remote get-url origin',
             ).strip()
-            require(remote_url == dotfiles_repo,
-                    f"Expected dotfiles origin {dotfiles_repo!r}, got {remote_url!r}")
+            require(remote_url == DOTFILES_REPO,
+                    f"Expected dotfiles origin {DOTFILES_REPO!r}, got {remote_url!r}")
+            if image == "debian":
+                sshpod(
+                    "exec", "--", "sh", "-c",
+                    'set -eu; '
+                    'test -x "$HOME/.local/bin/chezmoi"; '
+                    'test -s "$HOME/.zshrc"; '
+                    'test -f "$HOME/.zshrc.d/linux-sshpod.zsh"; '
+                    'test -f "$HOME/.config/nvim/init.lua"',
+                )
 
     with step(image, "Confirm sshd is absent"):
         sshpod(
@@ -175,7 +184,7 @@ def exercise(image, workspace, root, env, sshpod, dotfiles_repo):
                 f"Repeated --authorize-key modified authorized_keys.\nBefore: {before!r}\nAfter: {after!r}")
         require(after.splitlines() == [expected_key],
                 f"Expected exactly one copy of the test key, got {after!r}")
-        if dotfiles_repo is not None:
+        if image in DOTFILES_IMAGES:
             sshpod(
                 "exec", "--", "sh", "-c",
                 'test -f "$HOME/.ssh/config" && test "$(stat -c %a "$HOME/.ssh/config")" = 600 '
@@ -252,10 +261,9 @@ def cleanup(image, workspace, env, sshpod):
         require(not remaining, f"Workspace {workspace} still has containers: {remaining!r}")
 
 
-def test_image(image, binary, release_dir, dotfiles_repo):
+def test_image(image, binary, release_dir):
     workspace = f"agent-{image}-{uuid.uuid4().hex[:12]}"
     print(f"[{image}] RUN  {workspace}", flush=True)
-    image_dotfiles = dotfiles_repo if image in DOTFILES_IMAGES else None
     # Keep the SSH agent's Unix socket path short, including on hosts with a long TMPDIR.
     with tempfile.TemporaryDirectory(prefix="sshpod-agent-", dir="/tmp") as directory:
         root = Path(directory)
@@ -272,24 +280,18 @@ def test_image(image, binary, release_dir, dotfiles_repo):
             with step(image, "Prepare isolated state and rootless local provider"):
                 Path(env["XDG_CONFIG_HOME"]).mkdir()
                 Path(env["XDG_CACHE_HOME"]).mkdir()
-                config_sections = []
                 if release_dir is not None:
-                    config_sections.append(
-                        f"sshpodAgent:\n  releaseDir: {json.dumps(str(release_dir), ensure_ascii=False)}\n"
-                    )
-                if image_dotfiles is not None:
-                    config_sections.append(
-                        f"dotfiles:\n  repository: {json.dumps(image_dotfiles, ensure_ascii=False)}\n"
-                    )
-                if config_sections:
                     config = root / "config" / "sshpod" / "config.yaml"
                     config.parent.mkdir(mode=0o700)
-                    config.write_text("".join(config_sections), encoding="utf-8")
+                    config.write_text(
+                        f"sshpodAgent:\n  releaseDir: {json.dumps(str(release_dir), ensure_ascii=False)}\n",
+                        encoding="utf-8",
+                    )
                 rootless = run("podman", "info", "--format", "{{.Host.Security.Rootless}}", env=env)
                 require(rootless.strip() == "true", "The live matrix requires rootless Podman")
                 run(binary, "provider", "add", "local", "--type", "local", env=env)
             attempted_up = True
-            exercise(image, workspace, root, env, sshpod, image_dotfiles)
+            exercise(image, workspace, root, env, sshpod)
         except CHECK_ERRORS as error:
             print(f"[{image}] FAIL {error}", file=sys.stderr, flush=True)
             passed = False
@@ -325,12 +327,11 @@ def main():
     if release is not None and (release_dir is None or not release_dir.is_dir()):
         parser.error("SSHPOD_AGENT_RELEASE_DIR must point to an existing release directory")
 
-    dotfiles_repo = os.environ.get("SSHPOD_DOTFILES_REPO", DEFAULT_DOTFILES_REPO)
     images = (args.image,) if args.image else IMAGES
     results = []
     for image in images:
         try:
-            passed = test_image(image, os.path.abspath(executable), release_dir, dotfiles_repo)
+            passed = test_image(image, os.path.abspath(executable), release_dir)
         except OSError as error:
             print(f"[{image}] FAIL temporary test state\n{error}", file=sys.stderr, flush=True)
             passed = False

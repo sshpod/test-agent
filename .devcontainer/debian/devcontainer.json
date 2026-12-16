@@ -5,6 +5,6 @@
   "workspaceFolder": "/workspaces/test-agent",
   "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/test-agent,type=bind,z",
   "overrideCommand": true,
-  "postCreateCommand": "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates git && rm -rf /var/lib/apt/lists/*",
+  "postCreateCommand": "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl git zsh && rm -rf /var/lib/apt/lists/* && chsh -s /usr/bin/zsh root && (test -d ~/.local/share/dotfiles/.git || git clone --depth 1 https://github.com/sshpod/dotfiles.git ~/.local/share/dotfiles) && ~/.local/share/dotfiles/install.sh",
   "shutdownAction": "none"
 }
