@@ -1,16 +1,20 @@
 # sshpod-agent minimal-image tests
 
-This repository tests the optional `sshpod-agent` SSH integration on four stock
-Linux images without `openssh-server`. The Dev Container definitions use the
-published images as-is. Each mounts this checkout at `/workspaces/test-agent`
-with shared SELinux relabeling (`z`) for hosts such as Fedora. [Podman bind mount options](https://docs.podman.io/en/stable/markdown/podman-run.1.html#mount-type-type-type-specific-option)
+This repository tests the optional `sshpod-agent` SSH integration on four
+minimal Linux images without `openssh-server`. `debian` and `alpine` install
+only `git` and `ca-certificates` via `postCreateCommand` so the harness also
+exercises sshpod's built-in `dotfiles:` installer with
+[`sshpod/dotfiles`](https://github.com/sshpod/dotfiles); `busybox` and
+`ubi-micro` use the stock images with no packages added. Each mounts this
+checkout at `/workspaces/test-agent` with shared SELinux relabeling (`z`) for
+hosts such as Fedora. [Podman bind mount options](https://docs.podman.io/en/stable/markdown/podman-run.1.html#mount-type-type-type-specific-option)
 
 | Dev Container config | Image | Coverage |
 | --- | --- | --- |
-| [`debian`](.devcontainer/debian/devcontainer.json) | `docker.io/library/debian:trixie-slim` | Slim glibc baseline with Debian shell and utilities |
-| [`alpine`](.devcontainer/alpine/devcontainer.json) | `docker.io/library/alpine:latest` | musl with BusyBox shell and utilities |
-| [`busybox`](.devcontainer/busybox/devcontainer.json) | `docker.io/library/busybox:latest` | Small set of BusyBox applets and a sparse filesystem |
-| [`ubi-micro`](.devcontainer/ubi-micro/devcontainer.json) | `registry.access.redhat.com/ubi9/ubi-micro` | Minimal Red Hat userspace without a package manager |
+| [`debian`](.devcontainer/debian/devcontainer.json) | `docker.io/library/debian:trixie-slim` | Slim glibc baseline + `sshpod/dotfiles` portable install |
+| [`alpine`](.devcontainer/alpine/devcontainer.json) | `docker.io/library/alpine:latest` | musl/BusyBox + `sshpod/dotfiles` portable install |
+| [`busybox`](.devcontainer/busybox/devcontainer.json) | `docker.io/library/busybox:latest` | Stock BusyBox applets and sparse filesystem (zero packages added) |
+| [`ubi-micro`](.devcontainer/ubi-micro/devcontainer.json) | `registry.access.redhat.com/ubi9/ubi-micro` | Stock minimal Red Hat userspace without a package manager or `awk` |
 
 ## Requirements
 
@@ -27,31 +31,36 @@ just test                                       # All four images, continuing af
 just test-one alpine                            # One named image
 SSHPOD_BIN=/path/to/sshpod just test              # Use a different sshpod build
 SSHPOD_AGENT_RELEASE_DIR=/path/to/release just test
+SSHPOD_DOTFILES_REPO=https://github.com/sshpod/dotfiles.git just test
 ```
 
 The release directory supplies the assets, including checksums, for the
-`sshpod-agent` version pinned by the selected sshpod build. For an offline run,
-also have the four images available in the local Podman store.
+`sshpod-agent` version pinned by the selected sshpod build. On `debian` and
+`alpine`, the harness configures sshpod's `dotfiles.repository` (defaulting to
+`https://github.com/sshpod/dotfiles.git`, overridable via
+`SSHPOD_DOTFILES_REPO`) and verifies that `install.sh` installs `~/.profile`,
+`~/.gitconfig`, `~/.gitignore_global`, and `~/.ssh/config` (`0600`) without
+interfering with `~/.ssh/authorized_keys`. For an offline run, also have the
+four images available in the local Podman store.
 
 Each run uses a unique workspace name, temporary XDG config and cache, and a
-disposable SSH identity. The harness checks for `sshd` before configuring
-`sshpod-agent`, repeats `--authorize-key` to verify idempotent merges, then
-checks SSH exec and workspace variables, an interactive PTY and its exit
-status, a byte-for-byte SFTP round trip, a forwarded agent socket, workspace
-health, and one JSON monitor sample. Cleanup calls `sshpod delete` and uses
-Podman to remove remaining containers with the test workspace's labels.
+disposable SSH identity. The harness verifies `sshpod/dotfiles` on `debian` and
+`alpine`, checks for `sshd` before configuring `sshpod-agent`, repeats
+`--authorize-key` to verify idempotent merges, then checks SSH exec and
+workspace variables, an interactive PTY and its exit status, a byte-for-byte
+SFTP round trip, a forwarded agent socket, workspace health, and one JSON
+monitor sample. Cleanup calls `sshpod delete` and uses Podman to remove
+remaining containers with the test workspace's labels.
 
 ## Known issues
 
 - **`ubi-micro` (`--authorize-key` / `--authorize-agent`)**: Stock
-  `registry.access.redhat.com/ubi9/ubi-micro` omits `awk`. On `sshpod` builds
-  affected by [sshpod/sshpod#77](https://github.com/sshpod/sshpod/issues/77),
-  `sshpod ssh-config --authorize-key` fails with exit status `127`, so
-  `just test` intentionally reports `ubi-micro FAIL`. To diagnose the remaining
-  `sshpod-agent` checks on `ubi-micro`, pre-seed `~/.ssh/authorized_keys`
-  manually (e.g. `mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"` and copy the
-  `.pub` key with mode `0600`) and run `sshpod ssh-config --sshpod-agent`
-  without `--authorize-key`.
+  `registry.access.redhat.com/ubi9/ubi-micro` omits `awk`. This was fixed in
+  [sshpod/sshpod#77](https://github.com/sshpod/sshpod/issues/77) (included in
+  `sshpod` `0.7.0`). On earlier pre-fix builds, `sshpod ssh-config --authorize-key`
+  exits `127`, so `just test` reports `ubi-micro FAIL`; pre-seeding
+  `~/.ssh/authorized_keys` manually lets you diagnose the remaining
+  `sshpod-agent` checks.
 
 ## Manual test
 
